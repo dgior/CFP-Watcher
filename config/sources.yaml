@@ -1,0 +1,66 @@
+filters:
+  min_score: 2
+  allow_missing_deadline: true
+  max_days_until_deadline: 180
+  allowed_modalities:
+    - remote
+    - hybrid
+    - in-person
+  include_keywords:
+    - distributed systems
+    - consensus
+    - fault tolerance
+    - workshop
+    - call for papers
+    - open source
+    - grant
+    - fellowship
+    - internship
+    - systems research
+    - cloud native
+    - storage
+    - networking
+  exclude_keywords:
+    - blockchain
+    - web3
+    - nft
+    - crypto
+    - marketing
+    - sales
+
+sources:
+  - name: WikiCFP Distributed Systems
+    type: rss
+    category: cfp
+    url: http://www.wikicfp.com/cfp/rss?cat=distributed%20systems
+    organization: WikiCFP
+    default_modality: in-person
+    enabled: true
+
+  - name: NLnet Open Calls
+    type: html
+    category: grant
+    url: https://nlnet.nl/propose/
+    organization: NLnet Foundation
+    default_modality: remote
+    enabled: true
+    selectors:
+      item: "main article, .call-item, section ul li"
+      title: "h2, h3, a"
+      link: "a"
+      deadline: ".deadline, time"
+      summary: "p"
+
+  - name: Developers Events CFP Feed
+    type: json
+    category: cfp
+    url: https://developers.events/all-events.json
+    default_modality: hybrid
+    enabled: true
+    selectors:
+      title: "name"
+      link: "hyperlink"
+      deadline: "cfp.untilDate"
+      organization: "city"
+      summary: "cfp.link"
+      modality: "location"
