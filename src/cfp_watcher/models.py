@@ -76,6 +76,6 @@ class FilterConfig:
     include_keywords: list[str] = field(default_factory=list)
     exclude_keywords: list[str] = field(default_factory=list)
     allowed_modalities: list[str] = field(default_factory=list)
-    min_score: int = 2
+    min_score: int = 3
     allow_missing_deadline: bool = True
     max_days_until_deadline: int | None = None

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from datetime import date
+import warnings
 
+from bs4 import MarkupResemblesLocatorWarning
 import httpx
 import pytest
 
+from cfp_watcher.collectors.html import clean_text
 from cfp_watcher.filter import evaluate_deterministic, filter_opportunities
 from cfp_watcher.models import FilterConfig, Opportunity
 
@@ -142,3 +145,75 @@ def test_llm_error_falls_back_cleanly_to_deterministic_result(monkeypatch: pytes
     assert len(accepted) == 1
     assert accepted[0].llm_reason is None
     assert accepted[0].score >= 2
+
+
+def test_rejects_past_years_and_past_2026_event_dates() -> None:
+    ref_today = date(2026, 12, 7)
+    rules = _rules()
+    past_year = Opportunity(
+        title="Distributed Systems Workshop 2024",
+        url="https://example.org/old-2024",
+        source="test",
+        deadline=None,
+        modality="remote",
+    )
+    past_2026_date = Opportunity(
+        title="Kernel & eBPF Symposium",
+        url="https://example.org/old-2026",
+        source="test",
+        deadline=None,
+        modality="remote",
+        summary="Held on October 15, 2026 in Zurich.",
+    )
+    past_url_year = Opportunity(
+        title="VLDB Very Large Database",
+        url="https://vldb.org/2023/",
+        source="test",
+        deadline=None,
+        modality="hybrid",
+    )
+    past_month_year = Opportunity(
+        title="AI Security Practitioner Conference (October 2026)",
+        url="https://example.org/oct-2026",
+        source="test",
+        deadline=None,
+        modality="remote",
+    )
+    assert evaluate_deterministic(past_year, rules, today=ref_today) == (False, 0)
+    assert evaluate_deterministic(past_2026_date, rules, today=ref_today) == (False, 0)
+    assert evaluate_deterministic(past_url_year, rules, today=ref_today) == (False, 0)
+    assert evaluate_deterministic(past_month_year, rules, today=ref_today) == (False, 0)
+
+
+def test_word_boundary_excludes_generic_talks_without_blocking_cryptography() -> None:
+    rules = _rules(
+        include_keywords=["cryptography", "distributed systems", "security"],
+        exclude_keywords=["crypto", "beginners", "meetup", "101"],
+        min_score=3,
+    )
+    meetup = Opportunity(
+        title="Distributed Systems Meetup 101 for Beginners",
+        url="https://example.org/meetup",
+        source="test",
+        deadline=date(2026, 6, 1),
+        modality="remote",
+    )
+    crypto_research = Opportunity(
+        title="Applied Cryptography and Distributed Systems Fellowship",
+        url="https://example.org/crypto-research",
+        source="test",
+        deadline=date(2026, 6, 1),
+        modality="remote",
+    )
+    assert evaluate_deterministic(meetup, rules, today=TODAY) == (False, 0)
+    accepted, score = evaluate_deterministic(crypto_research, rules, today=TODAY)
+    assert accepted is True
+    assert score >= 3
+
+
+def test_clean_text_does_not_emit_url_locator_warning() -> None:
+    with warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter("always", MarkupResemblesLocatorWarning)
+        cleaned = clean_text("https://developers.events/all-events.json")
+    assert cleaned == "https://developers.events/all-events.json"
+    assert not [w for w in captured if issubclass(w.category, MarkupResemblesLocatorWarning)]

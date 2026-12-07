@@ -1,5 +1,5 @@
 filters:
-  min_score: 2
+  min_score: 3
   allow_missing_deadline: true
   max_days_until_deadline: 180
   allowed_modalities:
@@ -10,17 +10,32 @@ filters:
     - distributed systems
     - consensus
     - fault tolerance
-    - workshop
-    - call for papers
+    - compilers
+    - compiler
+    - kernel
+    - ebpf
+    - linux
+    - networking
+    - security
+    - cryptography
+    - databases
+    - database
+    - storage systems
+    - systems research
+    - formal verification
+    - cloud native
     - open source
     - grant
     - fellowship
-    - internship
-    - systems research
-    - cloud native
-    - storage
-    - networking
+    - research internship
   exclude_keywords:
+    - beginners
+    - beginner
+    - meetup
+    - "101"
+    - introductory
+    - getting started
+    - bootcamp
     - blockchain
     - web3
     - nft

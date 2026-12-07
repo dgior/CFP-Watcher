@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
-from datetime import date
+import calendar
+from datetime import date, datetime, timezone
+import html
 import re
 from urllib.parse import urljoin
+import warnings
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning
 from dateutil import parser as date_parser
 import httpx
 
 from cfp_watcher.models import Opportunity, Source, VALID_MODALITIES
 
+
+warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
 
 # Require an explicit year or month name before invoking dateutil to avoid false matches on plain numbers.
 _DATE_CANDIDATE_RE = re.compile(
@@ -20,6 +25,12 @@ _DATE_CANDIDATE_RE = re.compile(
     r"|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:,?\s+\d{4})?)\b",
     re.IGNORECASE,
 )
+_EXPLICIT_YEAR_RE = re.compile(r"\b(20\d{2})\b")
+_MONTH_YEAR_RE = re.compile(
+    r"\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+20\d{2})\b",
+    re.IGNORECASE,
+)
+_EPOCH_RE = re.compile(r"^\d{10,13}(?:\.\d+)?$")
 _DEADLINE_HINT_RE = re.compile(
     r"(?:deadline|due|closes?|until|apply by|submission[s]?)\s*[:\-–]?\s*([^\n.;|]{4,45})",
     re.IGNORECASE,
@@ -30,18 +41,58 @@ def clean_text(raw: str | None, max_len: int = 400) -> str:
     """Strip HTML markup, collapse whitespace, and truncate long descriptions."""
     if not raw:
         return ""
-    text = BeautifulSoup(raw, "html.parser").get_text(" ", strip=True)
+    stripped = raw.strip()
+    if stripped.startswith(("http://", "https://")) or "<" not in stripped:
+        text = html.unescape(stripped)
+    else:
+        text = BeautifulSoup(stripped, "html.parser").get_text(" ", strip=True)
     normalized = " ".join(text.split())
     if len(normalized) <= max_len:
         return normalized
     return normalized[: max_len - 3].rstrip() + "..."
 
 
-def parse_deadline(raw: str | None) -> date | None:
-    """Parse a date string into a date object when a clear calendar date is present."""
-    if not raw:
+def extract_explicit_year_dates(text: str) -> list[date]:
+    """Extract calendar dates that include an explicit 4-digit year."""
+    dates: list[date] = []
+    for match in _DATE_CANDIDATE_RE.finditer(text):
+        candidate = match.group(0)
+        if not _EXPLICIT_YEAR_RE.search(candidate):
+            continue
+        try:
+            dates.append(date_parser.parse(candidate, fuzzy=True).date())
+        except (ValueError, OverflowError):
+            continue
+
+    if not dates:
+        for match in _MONTH_YEAR_RE.finditer(text):
+            try:
+                parsed = date_parser.parse(match.group(1), default=datetime(2000, 1, 1)).date()
+                last_day = calendar.monthrange(parsed.year, parsed.month)[1]
+                dates.append(date(parsed.year, parsed.month, last_day))
+            except (ValueError, OverflowError):
+                continue
+    return dates
+
+
+def parse_deadline(raw: str | int | float | None) -> date | None:
+    """Parse a date string or Unix timestamp into a date object."""
+    if raw is None:
         return None
-    match = _DATE_CANDIDATE_RE.search(raw)
+    if isinstance(raw, (int, float)):
+        ts = float(raw)
+        if ts >= 1e11:
+            ts /= 1000.0
+        try:
+            return datetime.fromtimestamp(ts, tz=timezone.utc).date()
+        except (ValueError, OSError, OverflowError):
+            return None
+
+    text = raw.strip()
+    if _EPOCH_RE.fullmatch(text):
+        return parse_deadline(float(text))
+
+    match = _DATE_CANDIDATE_RE.search(text)
     if not match:
         return None
     try:

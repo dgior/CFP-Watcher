@@ -77,7 +77,7 @@ def _parse_filters(raw_filters: object, min_score_override: int | None) -> Filte
         raise ValueError("'filters' section must be a mapping.")
 
     env_min_score = _clean_env("CFP_MIN_SCORE")
-    default_min_score = int(env_min_score) if env_min_score is not None else int(raw_filters.get("min_score", 2))
+    default_min_score = int(env_min_score) if env_min_score is not None else int(raw_filters.get("min_score", 3))
     min_score = min_score_override if min_score_override is not None else default_min_score
 
     max_days = raw_filters.get("max_days_until_deadline")

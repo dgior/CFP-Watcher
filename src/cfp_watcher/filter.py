@@ -2,16 +2,36 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 import json
 import logging
+import re
+from urllib.parse import urlparse
 
 import httpx
 
+from cfp_watcher.collectors.html import extract_explicit_year_dates
 from cfp_watcher.models import FilterConfig, Opportunity
 
 
 logger = logging.getLogger(__name__)
+_YEAR_RE = re.compile(r"\b(20\d{2})\b")
+
+
+def _contains_keyword(text: str, keyword: str) -> bool:
+    return re.search(rf"\b{re.escape(keyword)}\b", text) is not None
+
+
+def _mentions_past_event(opp: Opportunity, ref_today: date) -> bool:
+    text = f"{opp.title} {opp.summary} {opp.url}"
+    for match in _YEAR_RE.findall(text):
+        if int(match) < ref_today.year:
+            return True
+
+    parsed_dates = extract_explicit_year_dates(f"{opp.title} {opp.summary}")
+    if parsed_dates and opp.deadline is None:
+        return all(d < ref_today for d in parsed_dates)
+    return False
 
 
 def evaluate_deterministic(
@@ -20,7 +40,7 @@ def evaluate_deterministic(
     today: date | None = None,
 ) -> tuple[bool, int]:
     """Apply hard deadline, modality, and keyword rules; return (accepted, score)."""
-    ref_today = today or date.today()
+    ref_today = today or datetime.now(timezone.utc).date()
 
     if opp.deadline is None:
         if not rules.allow_missing_deadline:
@@ -34,6 +54,9 @@ def evaluate_deterministic(
         ):
             return False, 0
 
+    if _mentions_past_event(opp, ref_today):
+        return False, 0
+
     if (
         rules.allowed_modalities
         and opp.modality != "unknown"
@@ -43,17 +66,18 @@ def evaluate_deterministic(
 
     title_lower = opp.title.lower()
     body_lower = f"{opp.organization} {opp.summary}".lower()
-    full_text = f"{title_lower} {body_lower}"
+    url_host = urlparse(opp.url).netloc.lower()
+    full_text = f"{title_lower} {body_lower} {url_host}"
 
     for bad_kw in rules.exclude_keywords:
-        if bad_kw in full_text:
+        if _contains_keyword(full_text, bad_kw):
             return False, 0
 
     score = 0
     for kw in dict.fromkeys(rules.include_keywords):
-        if kw in title_lower:
+        if _contains_keyword(title_lower, kw):
             score += 2
-        elif kw in body_lower:
+        elif _contains_keyword(body_lower, kw):
             score += 1
 
     if opp.deadline is not None:
